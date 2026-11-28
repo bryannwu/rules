@@ -1,0 +1,9 @@
+#!name=SideStore 回环（替代 LocalDevVPN）
+#!desc=通过 IP Rewrite 将 10.7.0.1 反射回本机并禁用 IPv6 VIF，开启 Surge 时直接配对、安装与续签 SideStore / SideInstaller，无需切换 LocalDevVPN
+
+[General]
+ipv6-vif = disabled
+tun-included-routes = %INSERT% 10.7.0.1/32
+
+[IP Rewrite]
+10.7.0.1 = reflect
