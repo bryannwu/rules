@@ -1,0 +1,10 @@
+#!name=节点出入口 IP 检测
+#!desc=手动点击面板刷新按钮时，检测当前生效节点的实际拨号入口 IP 与出口 IP，并显示国家/地区国旗、位置、运营商及命中节点名。不自动后台轮询。
+#!category=面板
+#!homepage=https://github.com/bryannwu/rules
+
+[Panel]
+NodeEntryExitIP = script-name=NodeEntryExitIP,title="节点出入口",content="点击刷新按钮 ↻ 检测当前节点",icon=network,icon-color=#007AFF,update-interval=-1
+
+[Script]
+NodeEntryExitIP = type=generic,timeout=15,script-path=https://raw.githubusercontent.com/bryannwu/rules/main/Surge/scripts/node-entry-exit-ip.js
