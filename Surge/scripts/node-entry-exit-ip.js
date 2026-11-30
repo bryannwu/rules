@@ -1,10 +1,14 @@
-// 节点出入口 IP 检测（Surge Panel）
+// 节点出入口 & YouTube 流媒体出口 IP 检测（Surge Panel）
 // 兼容 Surge iOS & Surge Mac，仅在手动点击面板刷新按钮时触发，不自动后台轮询。
-// 原理：发出带唯一 nonce 的出口 GeoIP 探针请求，再通过 $httpAPI 读取 /v1/requests/recent
-// 定位本次探针实际命中的叶子节点与真实拨号入口 IP，并用同一多源 GeoIP 接口解析入口归属地。
+// 原理：
+// 1. 并行发出主出口 GeoIP 探针与不指定策略的 YouTube 探针（走真实 [Rule] 分流规则）；
+// 2. 通过 $httpAPI 读取 /v1/requests/recent 定位两次探针各自命中的叶子节点与真实拨号入口 IP；
+// 3. 若 YouTube 命中同一叶子节点则直接复用主出口结果，若分流至独立节点或直连则以 policy 参数查询其独立出口 IP。
 
-const CACHE_KEY = 'bryannwu.node_entry_exit_ip.cache.v1';
+const CACHE_KEY = 'bryannwu.node_entry_exit_ip.cache.v2';
 const REQUEST_TIMEOUT_SEC = 4.5;
+const YT_PROBE_TIMEOUT_SEC = 5;
+const YT_PROBE_HOST = 'www.youtube.com';
 
 const INITIAL_PANEL = {
   title: '节点出入口',
@@ -100,6 +104,13 @@ const ISP_RULES = [
   [/\b(hetzner|as24940)\b/i, 'Hetzner'],
   [/\b(ovh|as16276)\b/i, 'OVH'],
   [/\b(dmit|as906)\b/i, 'DMIT'],
+  [/\b(verizon|as701|as702|as703|as22394)\b/i, 'Verizon'],
+  [/(?:\bat&t\b|\bas7018\b)/i, 'AT&T'],
+  [/\b(comcast|xfinity|as7922)\b/i, 'Comcast'],
+  [/\b(cogent|as174)\b/i, 'Cogent'],
+  [/\b(zenlayer|as21859)\b/i, 'Zenlayer'],
+  [/\b(xtom|as3258|as9312)\b/i, 'xTom'],
+  [/\b(racknerd|as36352)\b/i, 'RackNerd'],
   [/\b(bandwagon|it7|as25820)\b/i, 'IT7'],
   [/\b(misaka|as57695)\b/i, 'Misaka'],
   [/\b(pccw|hkt|as4760|as3491)\b/i, 'PCCW'],
@@ -213,6 +224,20 @@ function formatGeoLine(prefix, geo, extraTag) {
   return meta ? `${prefix}：${flag} ${geo.ip} · ${meta}` : `${prefix}：${flag} ${geo.ip}`;
 }
 
+function shortErrorReason(err) {
+  const msg = String((err && err.message) || err || '').trim();
+  if (!msg) return '请求失败';
+  if (/timeout|timed out|-1001/i.test(msg)) return '超时';
+  if (/dns|hostname|cannot find host|-1003/i.test(msg)) return 'DNS 失败';
+  if (/refused|could not connect|-1004/i.test(msg)) return '连接被拒';
+  if (/reset|eof|closed|lost|-1005/i.test(msg)) return '连接中断';
+  if (/ssl|tls|cert|-120\d/i.test(msg)) return 'TLS 错误';
+  if (/offline|not connected|-1009/i.test(msg)) return '网络不可用';
+  if (/policy/i.test(msg)) return '策略不可用';
+  if (/出口\s*IP\s*接口均不可用/i.test(msg)) return '出口查询失败';
+  return msg.length > 16 ? msg.slice(0, 15).trim() + '…' : msg;
+}
+
 function extractPolicyName(req) {
   if (!req) return '';
   const direct = String(req.policyName || req.originalPolicyName || '').trim();
@@ -224,7 +249,7 @@ function extractPolicyName(req) {
       const hops = m[1].split('->').map(s => s.trim()).filter(Boolean);
       if (hops.length) return hops[hops.length - 1];
     }
-    const d = String(line).match(/\[HTTP\]\s+Use policy:\s*(.+)$/i);
+    const d = String(line).match(/(?:\[HTTP\]|\[Rule\])\s+Use policy:\s*(.+)$/i);
     if (d) return d[1].trim();
   }
   return '';
@@ -238,6 +263,12 @@ function isDirectRequest(req, policyName) {
   }
   const notes = Array.isArray(req && req.notes) ? req.notes : [];
   return notes.some(n => /\[HTTP\]\s+Use policy:\s*DIRECT\b/i.test(String(n)));
+}
+
+function isRejectRequest(req, policyName) {
+  if (req && req.rejected) return true;
+  const p = String(policyName || '').trim().toUpperCase();
+  return /^REJECT(?:-|$)/.test(p);
 }
 
 function extractEntryIP(req, isDirect) {
@@ -268,19 +299,21 @@ function extractEntryIP(req, isDirect) {
   return null;
 }
 
-function findProbeRequest(requests, nonce, providerHost, startedAtSec) {
+function findProbeRequest(requests, nonce, providerHost, startedAtSec, options) {
   if (!Array.isArray(requests) || !requests.length) return null;
+  const opts = options || {};
 
-  // 1. 精确匹配本次请求自带的唯一 nonce
+  // 1. 精确匹配本次请求自带的唯一 nonce（含失败/拦截记录）
   for (const r of requests) {
     if (r && typeof r.URL === 'string' && r.URL.indexOf(nonce) !== -1) {
       return r;
     }
   }
 
-  // 2. 兼容兜底：按探针域名与触发时间窗口匹配最近一条未失败请求
+  // 2. 兼容兜底：按探针域名与触发时间窗口匹配最近一条请求
   const candidates = requests.filter(r => {
-    if (!r || r.rejected || r.failed) return false;
+    if (!r) return false;
+    if (!opts.allowFailed && (r.rejected || r.failed)) return false;
     const urlStr = String(r.URL || '');
     const hostStr = String(r.remoteHost || '');
     const hostMatched = urlStr.indexOf(providerHost) !== -1 || hostStr.indexOf(providerHost) !== -1;
@@ -292,6 +325,15 @@ function findProbeRequest(requests, nonce, providerHost, startedAtSec) {
   });
 
   if (!candidates.length) return null;
+
+  if (opts.pathHint) {
+    const pathCandidates = candidates.filter(r => String(r.URL || '').indexOf(opts.pathHint) !== -1);
+    if (pathCandidates.length) {
+      pathCandidates.sort((a, b) => (b.startDate || b.id || 0) - (a.startDate || a.id || 0));
+      return pathCandidates[0];
+    }
+  }
+
   candidates.sort((a, b) => (b.startDate || b.id || 0) - (a.startDate || a.id || 0));
   return candidates[0];
 }
@@ -302,7 +344,49 @@ function clock(ms) {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function renderPanel({ exitGeo, entryGeo, entryIP, policyName, isDirect, now }) {
+function formatYouTubeLines(youtube) {
+  if (!youtube) return { lines: [], degraded: false };
+
+  if (youtube.status === 'same' && youtube.geo) {
+    const tag = youtube.isDirect ? '同主出口（直连）' : '同主节点';
+    return {
+      lines: [formatGeoLine('YT出口', youtube.geo, tag)],
+      degraded: false
+    };
+  }
+
+  if (youtube.status === 'ok' && youtube.geo) {
+    const lines = [formatGeoLine('YT出口', youtube.geo)];
+    const ytNodeLabel = youtube.isDirect ? 'DIRECT' : (youtube.policyName || '未知');
+    lines.push(`YT节点：${ytNodeLabel}`);
+    return { lines, degraded: false };
+  }
+
+  if (youtube.status === 'rejected') {
+    const rejectLabel = youtube.policyName || 'REJECT';
+    return {
+      lines: [`YT出口：🚫 规则拦截（${rejectLabel}）`],
+      degraded: true
+    };
+  }
+
+  // status === 'error'
+  const reason = youtube.reason || '检测失败';
+  if (youtube.sameAsMain) {
+    return {
+      lines: [`YT出口：⚠️ 检测失败（${reason} · 同主节点）`],
+      degraded: true
+    };
+  }
+
+  const lines = [`YT出口：⚠️ 检测失败（${reason}）`];
+  if (youtube.policyName) {
+    lines.push(`YT节点：${youtube.isDirect ? 'DIRECT' : youtube.policyName}`);
+  }
+  return { lines, degraded: true };
+}
+
+function renderPanel({ exitGeo, entryGeo, entryIP, policyName, isDirect, youtube, now }) {
   const title = `节点出入口 · ${clock(now)}`;
   const lines = [];
   let color = '#30D158';
@@ -331,6 +415,14 @@ function renderPanel({ exitGeo, entryGeo, entryIP, policyName, isDirect, now }) 
     lines.push(`节点：${policyName || '未知'}`);
   }
 
+  const ytFormatted = formatYouTubeLines(youtube);
+  if (ytFormatted.lines.length) {
+    lines.push(...ytFormatted.lines);
+    if (ytFormatted.degraded && color === '#30D158') {
+      color = '#FF9F0A';
+    }
+  }
+
   return {
     title,
     content: lines.join('\n'),
@@ -348,41 +440,61 @@ function renderError(message, now) {
   };
 }
 
-function httpGetJson(httpGet, url, cb) {
-  httpGet(
-    {
-      url,
-      headers: { 'Cache-Control': 'no-cache' },
-      timeout: REQUEST_TIMEOUT_SEC
-    },
-    (error, response, body) => {
-      if (error) return cb(new Error(String(error)));
-      const status = response && (response.status || response.statusCode);
-      if (status !== 200) return cb(new Error(`HTTP ${status || 'ERR'}`));
-      try {
-        cb(null, JSON.parse(body));
-      } catch (e) {
-        cb(new Error('JSON parse error'));
-      }
+function httpGetJson(httpGet, url, opts, cb) {
+  if (typeof opts === 'function') {
+    cb = opts;
+    opts = {};
+  }
+  const reqOpts = {
+    url,
+    headers: { 'Cache-Control': 'no-cache' },
+    timeout: REQUEST_TIMEOUT_SEC
+  };
+  if (opts && opts.policy) {
+    reqOpts.policy = opts.policy;
+  }
+  httpGet(reqOpts, (error, response, body) => {
+    if (error) return cb(new Error(String(error)));
+    const status = response && (response.status || response.statusCode);
+    if (status !== 200) return cb(new Error(`HTTP ${status || 'ERR'}`));
+    try {
+      cb(null, JSON.parse(body));
+    } catch (e) {
+      cb(new Error('JSON parse error'));
     }
-  );
+  });
 }
 
-function fetchExitGeo(httpGet, nonce, cb) {
+function orderProviders(preferredProvider) {
+  if (!preferredProvider) return PROVIDERS.slice();
+  return [preferredProvider, ...PROVIDERS.filter(p => p.name !== preferredProvider.name)];
+}
+
+function fetchExitGeo(httpGet, nonce, opts, cb) {
+  if (typeof opts === 'function') {
+    cb = opts;
+    opts = {};
+  }
+  const options = opts || {};
+  const ordered = orderProviders(options.preferredProvider);
   let index = 0;
+  let lastErr = null;
+
   function tryNext() {
-    if (index >= PROVIDERS.length) {
-      return cb(new Error('出口 IP 接口均不可用，请稍后重试'));
+    if (index >= ordered.length) {
+      return cb(lastErr || new Error('出口 IP 接口均不可用，请稍后重试'));
     }
-    const provider = PROVIDERS[index++];
+    const provider = ordered[index++];
     const startedAtSec = Date.now() / 1000;
-    httpGetJson(httpGet, provider.exitUrl(nonce), (err, data) => {
+    httpGetJson(httpGet, provider.exitUrl(nonce), { policy: options.policy }, (err, data) => {
       if (!err) {
         const parsed = provider.parse(data);
         if (parsed && normalizeIP(parsed.ip)) {
           parsed.ip = normalizeIP(parsed.ip);
           return cb(null, { geo: parsed, provider, startedAtSec });
         }
+      } else {
+        lastErr = err;
       }
       tryNext();
     });
@@ -391,15 +503,12 @@ function fetchExitGeo(httpGet, nonce, cb) {
 }
 
 function fetchIPGeo(httpGet, ip, preferredProvider, cb) {
-  const ordered = preferredProvider
-    ? [preferredProvider, ...PROVIDERS.filter(p => p.name !== preferredProvider.name)]
-    : PROVIDERS.slice();
-
+  const ordered = orderProviders(preferredProvider);
   let index = 0;
   function tryNext() {
     if (index >= ordered.length) return cb(null, null);
     const provider = ordered[index++];
-    httpGetJson(httpGet, provider.ipUrl(ip), (err, data) => {
+    httpGetJson(httpGet, provider.ipUrl(ip), {}, (err, data) => {
       if (!err) {
         const parsed = provider.parse(data);
         if (parsed && normalizeIP(parsed.ip)) {
@@ -413,14 +522,36 @@ function fetchIPGeo(httpGet, ip, preferredProvider, cb) {
   tryNext();
 }
 
-function lookupProbeRequest(httpAPI, nonce, providerHost, startedAtSec, delayFn, cb) {
+function probeYouTube(httpGet, nonce, cb) {
+  const startedAtSec = Date.now() / 1000;
+  const url = `https://${YT_PROBE_HOST}/generate_204?__yt_probe=${encodeURIComponent(nonce)}`;
+  // 不传 policy，让 Surge 按用户真实 [Rule] 分流规则评估 www.youtube.com
+  httpGet(
+    {
+      url,
+      headers: { 'Cache-Control': 'no-cache' },
+      timeout: YT_PROBE_TIMEOUT_SEC
+    },
+    (error, response) => {
+      const status = response && (response.status || response.statusCode);
+      const err = error ? new Error(String(error)) : (!status ? new Error('无响应') : null);
+      cb({ err, status: status || 0, startedAtSec });
+    }
+  );
+}
+
+function lookupProbeRequest(httpAPI, nonce, providerHost, startedAtSec, delayFn, options, cb) {
+  if (typeof options === 'function') {
+    cb = options;
+    options = {};
+  }
   if (typeof httpAPI !== 'function') return cb(null);
 
   function query(path, next) {
     try {
       httpAPI('GET', path, null, res => {
         const reqs = res && Array.isArray(res.requests) ? res.requests : [];
-        next(findProbeRequest(reqs, nonce, providerHost, startedAtSec));
+        next(findProbeRequest(reqs, nonce, providerHost, startedAtSec, options));
       });
     } catch (e) {
       next(null);
@@ -476,46 +607,207 @@ function run(deps) {
     return done(cached || INITIAL_PANEL);
   }
 
-  const nonce = `nee_${now()}_${Math.random().toString(36).slice(2, 8)}`;
+  let finished = false;
+  function safeDone(panel, shouldCache) {
+    if (finished) return;
+    finished = true;
+    if (shouldCache) writeCache(store, panel);
+    done(panel);
+  }
 
-  fetchExitGeo(httpGet, nonce, (err, exitResult) => {
+  const ts = now();
+  const rand = () => Math.random().toString(36).slice(2, 8);
+  const mainNonce = `nee_${ts}_${rand()}`;
+  const ytNonce = `ytp_${ts}_${rand()}`;
+
+  let mainStageDone = false;
+  let mainData = null;
+  let entryGeoDone = false;
+  let entryGeo = null;
+
+  let ytProbeDone = false;
+  let ytProbeData = null;
+  let ytGeoStarted = false;
+  let ytGeoDone = false;
+  let ytResult = null;
+
+  function maybeFinish() {
+    if (finished) return;
+    if (mainStageDone && mainData && entryGeoDone && ytGeoDone) {
+      const panel = renderPanel({
+        exitGeo: mainData.exitGeo,
+        entryGeo,
+        entryIP: mainData.entryIP,
+        policyName: mainData.policyName,
+        isDirect: mainData.isDirect,
+        youtube: ytResult,
+        now: now()
+      });
+      safeDone(panel, true);
+    }
+  }
+
+  function maybeStartYouTubeGeo() {
+    if (finished || ytGeoStarted || !mainStageDone || !mainData || !ytProbeDone) return;
+    ytGeoStarted = true;
+
+    const { ytPolicy, ytIsDirect, ytRejected, ytProbeErr } = ytProbeData;
+    const sameAsMain =
+      (ytIsDirect && mainData.isDirect) ||
+      (Boolean(ytPolicy) &&
+        Boolean(mainData.policyName) &&
+        ytPolicy === mainData.policyName &&
+        ytIsDirect === mainData.isDirect);
+
+    if (ytRejected) {
+      ytResult = {
+        status: 'rejected',
+        policyName: ytPolicy || 'REJECT',
+        isDirect: false,
+        sameAsMain: false
+      };
+      ytGeoDone = true;
+      return maybeFinish();
+    }
+
+    if (ytProbeErr) {
+      ytResult = {
+        status: 'error',
+        policyName: ytPolicy,
+        isDirect: ytIsDirect,
+        sameAsMain,
+        reason: shortErrorReason(ytProbeErr)
+      };
+      ytGeoDone = true;
+      return maybeFinish();
+    }
+
+    if (!ytPolicy) {
+      ytResult = {
+        status: 'error',
+        policyName: '',
+        isDirect: false,
+        sameAsMain: false,
+        reason: '未捕获策略'
+      };
+      ytGeoDone = true;
+      return maybeFinish();
+    }
+
+    // 与主探针命中同一叶子节点（或同为直连）：直接复用主出口结果，避免冗余网络请求
+    if (sameAsMain) {
+      ytResult = {
+        status: 'same',
+        geo: mainData.exitGeo,
+        policyName: ytPolicy,
+        isDirect: ytIsDirect,
+        sameAsMain: true
+      };
+      ytGeoDone = true;
+      return maybeFinish();
+    }
+
+    // YouTube 命中独立分流节点或独立直连：指定 policy 查询其真实出口 IP
+    const ytGeoNonce = `ytg_${now()}_${rand()}`;
+    const targetPolicy = ytIsDirect ? 'DIRECT' : ytPolicy;
+    fetchExitGeo(
+      httpGet,
+      ytGeoNonce,
+      { policy: targetPolicy, preferredProvider: mainData.provider },
+      (ytGeoErr, ytGeoRes) => {
+        if (finished) return;
+        if (!ytGeoErr && ytGeoRes && ytGeoRes.geo) {
+          ytResult = {
+            status: 'ok',
+            geo: ytGeoRes.geo,
+            policyName: ytPolicy,
+            isDirect: ytIsDirect,
+            sameAsMain: false
+          };
+        } else {
+          ytResult = {
+            status: 'error',
+            policyName: ytPolicy,
+            isDirect: ytIsDirect,
+            sameAsMain: false,
+            reason: shortErrorReason(ytGeoErr) || '出口查询失败'
+          };
+        }
+        ytGeoDone = true;
+        maybeFinish();
+      }
+    );
+  }
+
+  // 分支 A：主出口探测 -> 提取主节点与拨号入口 IP -> 入口归属查询
+  fetchExitGeo(httpGet, mainNonce, {}, (err, exitResult) => {
+    if (finished) return;
     if (err || !exitResult) {
-      return done(renderError(err ? err.message : '检测失败，请重试', now()));
+      return safeDone(renderError(err ? err.message : '检测失败，请重试', now()), false);
     }
 
     const { geo: exitGeo, provider, startedAtSec } = exitResult;
 
-    lookupProbeRequest(httpAPI, nonce, provider.host, startedAtSec, delay, req => {
+    lookupProbeRequest(httpAPI, mainNonce, provider.host, startedAtSec, delay, {}, req => {
+      if (finished) return;
       const policyName = extractPolicyName(req);
       const isDirect = isDirectRequest(req, policyName);
       const entryIP = extractEntryIP(req, isDirect);
 
-      const finish = entryGeo => {
-        const panel = renderPanel({
-          exitGeo,
-          entryGeo,
-          entryIP,
-          policyName,
-          isDirect,
-          now: now()
-        });
-        writeCache(store, panel);
-        done(panel);
-      };
+      mainData = { exitGeo, provider, policyName, isDirect, entryIP };
+      mainStageDone = true;
+
+      // 主策略就绪后立即推进 YouTube 分支（与入口 GeoIP 并行）
+      maybeStartYouTubeGeo();
 
       if (isDirect || !entryIP || classifyPrivateIP(entryIP)) {
-        return finish(null);
+        entryGeo = null;
+        entryGeoDone = true;
+        return maybeFinish();
       }
 
       // 单跳直出节点（入口 IP 与出口 IP 相同）：直接复用出口归属地，省一次外部请求
       if (entryIP === exitGeo.ip) {
-        return finish(exitGeo);
+        entryGeo = exitGeo;
+        entryGeoDone = true;
+        return maybeFinish();
       }
 
-      fetchIPGeo(httpGet, entryIP, provider, (_entryErr, entryGeo) => {
-        finish(entryGeo);
+      fetchIPGeo(httpGet, entryIP, provider, (_entryErr, geo) => {
+        if (finished) return;
+        entryGeo = geo;
+        entryGeoDone = true;
+        maybeFinish();
       });
     });
+  });
+
+  // 分支 B：YouTube 探针（并行发出，不指定 policy 走用户真实分流规则）
+  probeYouTube(httpGet, ytNonce, probeRes => {
+    if (finished) return;
+    lookupProbeRequest(
+      httpAPI,
+      ytNonce,
+      YT_PROBE_HOST,
+      probeRes.startedAtSec,
+      delay,
+      { allowFailed: Boolean(probeRes.err), pathHint: '/generate_204' },
+      ytReq => {
+        if (finished) return;
+        const ytPolicy = extractPolicyName(ytReq);
+        const ytRejected = isRejectRequest(ytReq, ytPolicy);
+        const ytIsDirect = !ytRejected && isDirectRequest(ytReq, ytPolicy);
+        ytProbeData = {
+          ytPolicy,
+          ytIsDirect,
+          ytRejected,
+          ytProbeErr: probeRes.err,
+          ytRule: (ytReq && ytReq.rule) || ''
+        };
+        ytProbeDone = true;
+        maybeStartYouTubeGeo();
+      }
+    );
   });
 }
 
@@ -538,10 +830,13 @@ if (typeof $done === 'function') {
     cleanPlace,
     cleanISP,
     formatGeoLine,
+    shortErrorReason,
     extractPolicyName,
     isDirectRequest,
+    isRejectRequest,
     extractEntryIP,
     findProbeRequest,
+    formatYouTubeLines,
     renderPanel,
     run
   };
