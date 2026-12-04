@@ -1,0 +1,9 @@
+# 国内直连补漏 DOMAIN-SET（未收录在 domestic.conf / direct.txt 的非 .cn 国内服务域名）
+# Surge 可同时复用于 [Rule] (DOMAIN-SET,...,CN-WIRED) 与 [Host] (DOMAIN-SET:... = server:223.5.5.5)
+
+# 教育云 / 天喻 / 慧教云
+.huijiaoyun.com
+.tianyuyun.com
+
+# 字节火山引擎 / 豆包语音
+.volces.com
