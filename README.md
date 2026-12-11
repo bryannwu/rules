@@ -5,6 +5,7 @@
 | 文件 | 说明 | 建议策略 |
 |---|---|---|
 | [Claude.list](Claude.list) | Claude / Anthropic 域名与 IP 段 | 固定出口的 Claude 策略组 |
+| [Meta.list](Meta.list) | Meta 全家桶（Facebook / Instagram / Threads / Messenger / WhatsApp / Meta AI / Muse AI）与 LINE 域名及 Meta 核心 IPv4 段 | 固定出口策略组（如 `APNs推送`），排在去广告后、AI/CDN/Global 总规则前 |
 
 引用地址：
 
