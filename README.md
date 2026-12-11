@@ -6,6 +6,7 @@
 |---|---|---|
 | [Claude.list](Claude.list) | Claude / Anthropic 域名与 IP 段 | 固定出口的 Claude 策略组 |
 | [Meta.list](Meta.list) | Meta 全家桶（Facebook / Instagram / Threads / Messenger / WhatsApp / Meta AI / Muse AI）与 LINE 域名及 Meta 核心 IPv4 段 | 固定出口策略组（如 `APNs推送`），排在去广告后、AI/CDN/Global 总规则前 |
+| [Mail.list](Mail.list) | 苹果 iCloud 邮箱及海外主流邮箱收发信主机（Gmail / Outlook / Office 365 / Yahoo / Fastmail / Zoho 国际版等），不含国内邮箱与宽泛网站域名 | 稳定出口策略组（如 `APNs推送`），排在广告拦截后、AI/CDN/Global/Apple CDN 等规则前 |
 
 引用地址：
 
