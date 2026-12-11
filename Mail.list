@@ -1,0 +1,76 @@
+# NAME: Overseas & Apple Mail (Surge RULE-SET)
+# DESCRIPTION: Pure overseas + Apple iCloud Mail client hosts (IMAP/SMTP/POP/EAS) for bypassing residential VPS outbound mail port blocks (e.g. PQS HiNet blocking 993/465/587/25). Strictly excludes domestic Chinese mail providers (QQ/163/126/Foxmail/Aliyun/DingTalk/Sina/139) and broad web/AI domains (no google.com/microsoft.com/apple.com).
+# USAGE: RULE-SET,https://raw.githubusercontent.com/bryannwu/rules/main/Mail.list,APNs推送
+# PLACEMENT: Place AFTER Sukka reject* rules and STRICTLY BEFORE ai.conf, cdn.conf, global.conf, apple_cdn.conf, and FINAL.
+
+# --- Apple iCloud Mail ---
+DOMAIN-SUFFIX,mail.me.com
+DOMAIN-SUFFIX,mail.icloud.com
+
+# --- Google / Gmail / Google Workspace ---
+DOMAIN,imap.gmail.com
+DOMAIN,smtp.gmail.com
+DOMAIN,pop.gmail.com
+DOMAIN,imap.googlemail.com
+DOMAIN,smtp.googlemail.com
+DOMAIN,pop.googlemail.com
+DOMAIN,smtp-relay.gmail.com
+
+# --- Microsoft / Outlook / Hotmail / Live / Office 365 ---
+DOMAIN,outlook.office365.com
+DOMAIN,smtp.office365.com
+DOMAIN,imap-mail.outlook.com
+DOMAIN,smtp-mail.outlook.com
+DOMAIN,pop-mail.outlook.com
+DOMAIN,imap.mail.outlook.com
+DOMAIN,eas.outlook.com
+DOMAIN,m.hotmail.com
+DOMAIN,smtp.live.com
+
+# --- Yahoo Mail & AOL ---
+DOMAIN,imap.mail.yahoo.com
+DOMAIN,smtp.mail.yahoo.com
+DOMAIN,pop.mail.yahoo.com
+DOMAIN,export.imap.mail.yahoo.com
+DOMAIN,imap.aol.com
+DOMAIN,smtp.aol.com
+DOMAIN,pop.aol.com
+
+# --- Proton Mail (SMTP Submission) ---
+DOMAIN,smtp.protonmail.ch
+
+# --- Fastmail ---
+DOMAIN,imap.fastmail.com
+DOMAIN,smtp.fastmail.com
+DOMAIN,pop.fastmail.com
+DOMAIN,mail.messagingengine.com
+
+# --- Zoho Mail (Global / EU, excludes zoho.com.cn) ---
+DOMAIN,imap.zoho.com
+DOMAIN,imappro.zoho.com
+DOMAIN,smtp.zoho.com
+DOMAIN,smtppro.zoho.com
+DOMAIN,pop.zoho.com
+DOMAIN,poppro.zoho.com
+DOMAIN,imap.zoho.eu
+DOMAIN,smtp.zoho.eu
+
+# --- Yandex / GMX / Mail.com / Mailbox.org / Migadu / Purelymail / PrivateEmail / Hover ---
+DOMAIN,imap.yandex.com
+DOMAIN,smtp.yandex.com
+DOMAIN,imap.yandex.ru
+DOMAIN,smtp.yandex.ru
+DOMAIN,imap.gmx.com
+DOMAIN,mail.gmx.com
+DOMAIN,imap.gmx.net
+DOMAIN,mail.gmx.net
+DOMAIN,imap.mail.com
+DOMAIN,smtp.mail.com
+DOMAIN,imap.mailbox.org
+DOMAIN,smtp.mailbox.org
+DOMAIN,imap.migadu.com
+DOMAIN,smtp.migadu.com
+DOMAIN,imap.purelymail.com
+DOMAIN,smtp.purelymail.com
+DOMAIN,mail.privateemail.com
+DOMAIN,mail.hover.com
