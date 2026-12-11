@@ -1,0 +1,106 @@
+# NAME: Meta & LINE (Surge RULE-SET)
+# DESCRIPTION: Clean, deduplicated Surge RULE-SET for Meta family (Facebook, Instagram, Threads, Messenger, WhatsApp, Meta AI, Muse AI) + LINE, plus Meta official core IPv4 CIDRs.
+# USAGE: RULE-SET,https://raw.githubusercontent.com/bryannwu/rules/main/Meta.list,APNs推送
+# PLACEMENT: Place AFTER Sukka reject* rules and STRICTLY BEFORE ai.conf, cdn.conf, global.conf, and FINAL.
+# SOURCES (Verified 2026-12-11):
+#   - v2fly/domain-list-community (meta, meta-ai, facebook, messenger, instagram, threads, whatsapp, line)
+#   - MetaCubeX/meta-rules-dat (geo/geosite/meta.list, geo/geosite/line.list, geo/geoip/facebook.list)
+#   - ARIN / RIPE / APNIC / AFRINIC / LACNIC WHOIS & RDAP verification for Meta AS32934 IPv4 blocks
+#   - Filtered out defensive typosquatting domains, obsolete SoftLayer/AWS/Google CIDRs, and overly broad naver.jp
+
+# --- Meta / Meta AI / Muse AI / Oculus ---
+DOMAIN-SUFFIX,meta.com
+DOMAIN-SUFFIX,meta.ai
+DOMAIN-SUFFIX,metaaiusercontent.com
+DOMAIN-SUFFIX,metaaivm.com
+DOMAIN-SUFFIX,muse.ai
+DOMAIN-SUFFIX,llama.com
+DOMAIN-SUFFIX,vibes.ai
+DOMAIN-SUFFIX,atmeta.com
+DOMAIN-SUFFIX,oculus.com
+DOMAIN-SUFFIX,oculuscdn.com
+DOMAIN-SUFFIX,ocul.us
+
+# --- Facebook & Messenger ---
+DOMAIN-SUFFIX,facebook.com
+DOMAIN-SUFFIX,facebook.net
+DOMAIN-SUFFIX,fb.com
+DOMAIN-SUFFIX,fb.me
+DOMAIN-SUFFIX,fb.gg
+DOMAIN-SUFFIX,fb.watch
+DOMAIN-SUFFIX,fbwat.ch
+DOMAIN-SUFFIX,fbcdn.com
+DOMAIN-SUFFIX,fbcdn.net
+DOMAIN,fbcdn-a.akamaihd.net
+DOMAIN-SUFFIX,fbsbx.com
+DOMAIN-SUFFIX,fburl.com
+DOMAIN-SUFFIX,fbinc.com
+DOMAIN-SUFFIX,tfbnw.net
+DOMAIN-SUFFIX,messenger.com
+DOMAIN-SUFFIX,fbmessenger.com
+DOMAIN-SUFFIX,m.me
+DOMAIN-SUFFIX,nbabot.net
+DOMAIN-SUFFIX,workplace.com
+
+# --- Instagram & Threads ---
+DOMAIN-SUFFIX,instagram.com
+DOMAIN-SUFFIX,cdninstagram.com
+DOMAIN-SUFFIX,instagr.am
+DOMAIN-SUFFIX,ig.me
+DOMAIN-SUFFIX,igcdn.com
+DOMAIN-SUFFIX,igsonar.com
+DOMAIN-SUFFIX,igtv.com
+DOMAIN-SUFFIX,threads.net
+DOMAIN-SUFFIX,threads.com
+
+# --- WhatsApp ---
+DOMAIN-SUFFIX,whatsapp.com
+DOMAIN-SUFFIX,whatsapp.net
+DOMAIN-SUFFIX,whatsapp.biz
+DOMAIN-SUFFIX,whatsapp.cc
+DOMAIN-SUFFIX,whatsapp.info
+DOMAIN-SUFFIX,whatsapp.org
+DOMAIN-SUFFIX,whatsapp.tv
+DOMAIN-SUFFIX,wa.me
+
+# --- LINE ---
+DOMAIN-SUFFIX,line.me
+DOMAIN-SUFFIX,line-apps.com
+DOMAIN-SUFFIX,line-apps-beta.com
+DOMAIN-SUFFIX,line-apps-rc.com
+DOMAIN-SUFFIX,line-scdn.net
+DOMAIN-SUFFIX,line-cdn.net
+DOMAIN-SUFFIX,linecorp.com
+DOMAIN-SUFFIX,lin.ee
+DOMAIN-SUFFIX,line.biz
+DOMAIN-SUFFIX,line.naver.jp
+DOMAIN-SUFFIX,gcld-line.com
+DOMAIN-SUFFIX,linefriends.com
+DOMAIN-SUFFIX,linefriends.com.tw
+DOMAIN-SUFFIX,linegame.jp
+DOMAIN-SUFFIX,linetv.tw
+DOMAIN-SUFFIX,nhncorp.jp
+
+# --- Meta Official Core IPv4 CIDRs (AS32934, no-resolve) ---
+IP-CIDR,31.13.24.0/21,no-resolve
+IP-CIDR,31.13.64.0/18,no-resolve
+IP-CIDR,45.64.40.0/22,no-resolve
+IP-CIDR,57.141.0.0/16,no-resolve
+IP-CIDR,57.142.0.0/15,no-resolve
+IP-CIDR,57.144.0.0/14,no-resolve
+IP-CIDR,57.148.0.0/15,no-resolve
+IP-CIDR,66.220.144.0/20,no-resolve
+IP-CIDR,69.63.176.0/20,no-resolve
+IP-CIDR,69.171.224.0/19,no-resolve
+IP-CIDR,74.119.76.0/22,no-resolve
+IP-CIDR,102.132.96.0/20,no-resolve
+IP-CIDR,103.4.96.0/22,no-resolve
+IP-CIDR,129.134.0.0/16,no-resolve
+IP-CIDR,157.240.0.0/16,no-resolve
+IP-CIDR,163.70.128.0/17,no-resolve
+IP-CIDR,173.252.64.0/18,no-resolve
+IP-CIDR,179.60.192.0/22,no-resolve
+IP-CIDR,185.60.216.0/22,no-resolve
+IP-CIDR,185.89.216.0/22,no-resolve
+IP-CIDR,199.201.64.0/22,no-resolve
+IP-CIDR,204.15.20.0/22,no-resolve
