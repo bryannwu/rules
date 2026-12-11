@@ -48,7 +48,23 @@ let result = {}
 let proxy_policy = ''
 let title = ''
 let content = ''
+const PANEL_CACHE_KEY = `${NAME}_panel_cache`
 !(async () => {
+  if (isPanel()) {
+    const panelTrigger = typeof $trigger !== 'undefined' ? $trigger : $.lodash_get($input, 'trigger')
+    $.log(`Surge Panel 触发方式: ${panelTrigger}`)
+    if (panelTrigger !== 'button') {
+      const cached = $.getjson(PANEL_CACHE_KEY, null)
+      if (cached && cached.content) {
+        title = cached.title || '网络信息 𝕏'
+        content = cached.content
+      } else {
+        title = '网络信息 𝕏'
+        content = '点击右上角刷新按钮手动查询'
+      }
+      return
+    }
+  }
   if ($.lodash_get(arg, 'TYPE') === 'EVENT') {
     const eventDelay = parseFloat($.lodash_get(arg, 'EVENT_DELAY') || 3)
     $.log(`网络变化, 等待 ${eventDelay} 秒后开始查询`)
@@ -226,6 +242,9 @@ let content = ''
     }
 
     title = title || '网络信息 𝕏'
+    if (isPanel()) {
+      $.setjson({ title, content }, PANEL_CACHE_KEY)
+    }
     if (isTile()) {
       await notify('网络信息', '面板', '查询完成')
     } else if (!isPanel()) {

@@ -1,7 +1,7 @@
 #!name=网络信息 𝕏
 #!category=工具
 #!version=v1.0.0
-#!desc=查询并展示当前网络信息：直连与落地 IP、运营商与位置、代理策略、SSID 与局域网地址；支持通知推送与 Surge 面板定时刷新显示。
+#!desc=查询并展示当前网络信息：直连与落地 IP、运营商与位置、代理策略、SSID 与局域网地址；已关闭定时自动刷新，仅在手动点击面板刷新按钮时执行。
 #!author=6otho / xream (Minis 转换)
 #!homepage=https://github.com/6otho/Loon_tool
 #!icon=https://raw.githubusercontent.com/lige47/QuanX-icon-rule/main/icon/Fancynetwork(1).png
@@ -16,7 +16,7 @@ network-panel = type=generic,script-update-interval=86400,script-path=https://ra
 网络信息请求 𝕏 = type=http-request,pattern=^https?:\/\/net-lsp-x\.com,script-update-interval=86400,script-path=https://raw.githubusercontent.com/bryannwu/rules/main/Surge/scripts/network.js,timeout=120
 
 [Panel]
-网络信息 𝕏 = script-name=network-panel,update-interval=300
+网络信息 𝕏 = title="网络信息 𝕏",content="点击右上角刷新按钮手动查询",script-name=network-panel
 
 [MITM]
 hostname = %APPEND% net-lsp-x.com
